@@ -1,0 +1,48 @@
+server:
+  port: 8080
+
+spring:
+  application:
+    name: api-gateway
+  jackson:
+    property-naming-strategy: SNAKE_CASE
+  cloud:
+    gateway:
+      # 1. Global CORS Configuration
+      globalcors:
+        add-to-simple-url-handler-mapping: true
+        cors-configurations:
+          '[/**]':
+            allowedOrigins:
+              - "http://localhost:3000"
+              - "http://localhost:5173"
+              - "http://127.0.0.1:5173"
+            allowedMethods: "GET,POST,PUT,DELETE,OPTIONS"
+            allowedHeaders: "*"
+            allowCredentials: true
+
+      # 2. Filter to remove duplicates
+      default-filters:
+        - DedupeResponseHeader=Access-Control-Allow-Origin Access-Control-Allow-Credentials, RETAIN_FIRST
+
+      # 3. Routes
+      routes:
+        # --- Public Routes (Auth) ---
+        - id: auth-service
+          uri: http://main-service:8081
+          predicates:
+            - Path=/api/auth/**
+
+        # --- Protected Routes ---
+        - id: main-service
+          uri: http://main-service:8081
+          predicates:
+            - Path=/api/main/**
+          # AuthGlobalFilter applies globally, so we don't strictly need to list it here 
+          # unless we convert it to a GatewayFilter. 
+          # For now, relying on GlobalFilter behavior + exclusions in the class.
+
+        - id: tenant-service
+          uri: http://tenant-service:8082
+          predicates:
+            - Path=/api/tenant/**

@@ -1,0 +1,86 @@
+services:
+  # ==========================================
+  # 1. DATABASE
+  # ==========================================
+  saas_postgres:
+    image: postgres:17
+    container_name: saas_postgres
+    environment:
+      POSTGRES_DB: saas_main_db
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+
+  front:
+    build:
+      context: ./front
+      target: deps
+    container_name: saas_front
+    volumes:
+      - ./front:/app
+      - /app/node_modules
+    ports:
+      - "3000:3000"
+    environment:
+      - NODE_ENV=development
+      - WATCHPACK_POLLING=true
+    command: pnpm dev
+    depends_on:
+      - api-gateway
+
+
+  # ==========================================
+  # 2. MICROSERVICES
+  # ==========================================
+  
+  api-gateway:
+    build: ./api-gateway
+    container_name: api-gateway
+    ports:
+      - "8080:8080"
+    environment:
+      - SERVER_PORT=8080
+    depends_on:
+      - main-service
+      - tenant-service
+
+  main-service:
+    build: ./main-service
+    container_name: main-service
+    ports:
+      - "8081:8081"
+    environment:
+      - SERVER_PORT=8081
+      - SPRING_DATASOURCE_URL=jdbc:postgresql://saas_postgres:5432/saas_main_db
+      - SPRING_DATASOURCE_USERNAME=postgres
+      - SPRING_DATASOURCE_PASSWORD=postgres
+      # Feign Client URL to talk to Tenant Service internal
+      - TENANT_SERVICE_URL=http://tenant-service:8082
+    depends_on:
+      saas_postgres:
+        condition: service_healthy
+
+  tenant-service:
+    build: ./tenant-service
+    container_name: tenant-service
+    ports:
+      - "8082:8082"
+    environment:
+      - SERVER_PORT=8082
+      - SPRING_DATASOURCE_URL=jdbc:postgresql://saas_postgres:5432/saas_main_db
+      - SPRING_DATASOURCE_USERNAME=postgres
+      - SPRING_DATASOURCE_PASSWORD=postgres
+    depends_on:
+      saas_postgres:
+        condition: service_healthy
+
+volumes:
+  postgres_data:
